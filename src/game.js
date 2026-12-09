@@ -5,6 +5,37 @@ const LAST_NAMES = ["Vance", "Kowalski", "Okafor", "Lindqvist", "Reyes", "Chen",
 const SKIN_TONES = ["#f8d5c2", "#e0ac8b", "#c6865c", "#8d5524", "#5c3818"];
 const HAIR_COLORS = ["#18181b", "#451a03", "#b45309", "#d97706", "#e11d48", "#38bdf8", "#e4e4e7"];
 
+export const SONGS = {
+  punk: {
+    name: "Punk Blast",
+    bpm: 165,
+    drums: ["C", "H", "S", "H", "K", "K", "S", "H"],
+    bass:  [110, 110, 130.81, 130.81, 146.83, 146.83, 164.81, 130.81],
+    lead:  [440, 0, 523.25, 0, 587.33, 659.25, 587.33, 523.25],
+  },
+  funk: {
+    name: "Pocket Funk",
+    bpm: 118,
+    drums: ["C", "H", "S", "H", "K", "H", "S", "O"],
+    bass:  [82.41, 0, 82.41, 98.0, 110.0, 0, 123.47, 98.0],
+    lead:  [329.63, 392.0, 0, 440.0, 493.88, 0, 392.0, 329.63],
+  },
+  jazz: {
+    name: "Midnight Jazz",
+    bpm: 135,
+    drums: ["C", "H", "O", "H", "K", "H", "S", "O"],
+    bass:  [98.0, 110.0, 123.47, 146.83, 130.81, 123.47, 110.0, 98.0],
+    lead:  [392.0, 0, 493.88, 587.33, 0, 523.25, 440.0, 0],
+  },
+  rock: {
+    name: "Arena Rock",
+    bpm: 126,
+    drums: ["C", "H", "S", "H", "K", "H", "S", "K"],
+    bass:  [73.42, 73.42, 73.42, 73.42, 98.0, 98.0, 110.0, 110.0],
+    lead:  [293.66, 0, 440.0, 0, 392.0, 440.0, 523.25, 440.0],
+  },
+};
+
 export function calcOvr(stats) {
   const { speed, groove, stamina, dynamics } = stats;
   return Math.round(speed * 0.25 + groove * 0.3 + stamina * 0.2 + dynamics * 0.25);
@@ -82,6 +113,22 @@ export function renderAvatarSVG(app) {
   `;
 }
 
+// Same clean flat-vector SVG style as the drummer portraits
+export function renderDrumKitSVG(accentColor = "#e11d48") {
+  return `
+    <svg viewBox="0 0 120 56" width="120" height="56" xmlns="http://www.w3.org/2000/svg">
+      <line x1="20" y1="12" x2="20" y2="52" stroke="#a1a1aa" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="8" y="10" width="24" height="5" rx="2.5" fill="#facc15"/>
+      <line x1="100" y1="12" x2="100" y2="52" stroke="#a1a1aa" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="88" y="10" width="24" height="5" rx="2.5" fill="#facc15"/>
+      <rect x="30" y="24" width="20" height="12" rx="3" fill="#e4e4e7"/>
+      <rect x="70" y="24" width="20" height="12" rx="3" fill="${accentColor}"/>
+      <circle cx="60" cy="36" r="16" fill="#18181b" stroke="#f4f4f5" stroke-width="2.5"/>
+      <circle cx="60" cy="36" r="5" fill="${accentColor}"/>
+    </svg>
+  `;
+}
+
 export function createDrummer(id, minStat = 55, maxStat = 85) {
   const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
   const name = `${FIRST_NAMES[rand(0, FIRST_NAMES.length - 1)]} ${LAST_NAMES[rand(0, LAST_NAMES.length - 1)]}`;
@@ -115,7 +162,7 @@ export function createInitialState() {
     coins: 250,
     club: starter,
     lineupIds: starter.map((d) => d.id),
-    log: ["Welcome to DRM! Open packs, build your 3-drummer stage lineup, and tour."],
+    log: ["Welcome to DRM! Pick a track and hit the stage with your drummers."],
   };
 }
 
@@ -200,15 +247,17 @@ export function loanDrummer(state, id) {
   };
 }
 
-export function playConcert(state, venue) {
+export function getActiveBand(state) {
   const active = state.club.filter(
     (d) => state.lineupIds.includes(d.id) && d.loanGigsLeft === 0
   );
-  const pool =
-    active.length > 0
-      ? active
-      : state.club.filter((d) => d.loanGigsLeft === 0).slice(0, 3);
+  return active.length > 0
+    ? active
+    : state.club.filter((d) => d.loanGigsLeft === 0).slice(0, 3);
+}
 
+export function playConcert(state, venue, songName = "Setlist") {
+  const pool = getActiveBand(state);
   const avgOvr = Math.round(
     pool.reduce((sum, d) => sum + d.ovr, 0) / Math.max(pool.length, 1)
   );
@@ -232,7 +281,7 @@ export function playConcert(state, venue) {
   });
 
   const newLogs = [
-    `${label} (Avg OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
+    `${label} — "${songName}" (Avg OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
   ];
   if (returnedNames.length > 0) {
     newLogs.unshift(`LOAN RETURN: ${returnedNames.join(", ")} returned from tour!`);
