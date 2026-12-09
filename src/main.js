@@ -4,15 +4,19 @@ import {
   playConcert,
   sellDrummer,
   loanDrummer,
+  sellKit,
+  loanKit,
+  selectKit,
   equipKitToDrummer,
   getSellValue,
   getLoanFee,
+  getKitSellValue,
+  getKitLoanFee,
   getKitBoost,
   getEffectiveOvr,
   getActiveBand,
   renderAvatarSVG,
   renderDrumKitSVG,
-  PACK_TIERS,
   SONGS,
 } from "./game.js";
 import { sound } from "./audio.js";
@@ -30,7 +34,11 @@ function loadState() {
       Array.isArray(parsed.kits) &&
       typeof parsed.coins === "number"
     ) {
-      return parsed;
+      return {
+        selectedKitId: null,
+        ...parsed,
+        kits: parsed.kits.map((k) => ({ loanGigsLeft: 0, ...k })),
+      };
     }
   } catch (err) {
     console.warn("Could not load DRM save:", err);
@@ -53,6 +61,7 @@ const statusEl = document.getElementById("status");
 const coinsDisplayEl = document.getElementById("coinsDisplay");
 const rosterEl = document.getElementById("roster");
 const kitsLockerEl = document.getElementById("kitsLocker");
+const lockerHintEl = document.getElementById("lockerHint");
 const logEl = document.getElementById("log");
 const muteBtn = document.getElementById("muteBtn");
 const resetBtn = document.getElementById("resetBtn");
@@ -93,7 +102,7 @@ function toggleLineup(id) {
 }
 
 function cycleKitForDrummer(drummerId) {
-  const availableKits = state.kits;
+  const availableKits = state.kits.filter((k) => (k.loanGigsLeft || 0) === 0);
   if (availableKits.length === 0) return;
 
   const drummer = state.club.find((d) => d.id === drummerId);
@@ -113,9 +122,12 @@ function buildDrummerCardHTML(d, interactive = true) {
   const onLoan = d.loanGigsLeft > 0;
   const sellVal = getSellValue(d);
   const loanVal = getLoanFee(d);
-  const equippedKit = state.kits.find((k) => k.id === d.equippedKitId);
+  const equippedKit = state.kits.find(
+    (k) => k.id === d.equippedKitId && (k.loanGigsLeft || 0) === 0
+  );
   const boost = getKitBoost(equippedKit);
   const effOvr = getEffectiveOvr(d, state);
+  const isAssignTarget = interactive && Boolean(state.selectedKitId) && !onLoan;
 
   const kitLabel = equippedKit
     ? `Kit: ${equippedKit.name} (${equippedKit.ovr} OVR)`
@@ -146,7 +158,7 @@ function buildDrummerCardHTML(d, interactive = true) {
   }
 
   return `
-    <div class="card ${d.rarity} ${onLoan ? "on-loan" : ""}">
+    <div class="card ${d.rarity} ${onLoan ? "on-loan" : ""} ${isAssignTarget ? "assign-target" : ""}">
       <div class="card-top">
         <div class="ovr-group">
           <div class="ovr">${effOvr}</div>
@@ -233,7 +245,9 @@ function startLiveConcert(venue) {
 
   stageBand.innerHTML = band
     .map((d) => {
-      const equippedKit = state.kits.find((k) => k.id === d.equippedKitId);
+      const equippedKit = state.kits.find(
+        (k) => k.id === d.equippedKitId && (k.loanGigsLeft || 0) === 0
+      );
       const kitColor = equippedKit ? equippedKit.color : d.appearance.hair;
       const effOvr = getEffectiveOvr(d, state);
       return `
@@ -314,18 +328,85 @@ function startLiveConcert(venue) {
 }
 
 function renderKitsLocker() {
+  const selectedKit = state.kits.find((k) => k.id === state.selectedKitId);
+  if (lockerHintEl) {
+    if (selectedKit) {
+      lockerHintEl.innerHTML = `Selected <strong>${selectedKit.name}</strong> (+${getKitBoost(selectedKit)} OVR) — click any available drummer above to assign, or click the kit again to cancel.`;
+      lockerHintEl.classList.add("active");
+    } else {
+      lockerHintEl.textContent = "Tip: Click a drum kit below, then click a drummer card above to equip it.";
+      lockerHintEl.classList.remove("active");
+    }
+  }
+
   kitsLockerEl.innerHTML = "";
   for (const kit of state.kits) {
-    const owner = state.club.find((d) => d.equippedKitId === kit.id);
+    const onLoan = (kit.loanGigsLeft || 0) > 0;
+    const isSelected = state.selectedKitId === kit.id && !onLoan;
+    const owner = state.club.find((d) => d.equippedKitId === kit.id && !onLoan);
+    const sellVal = getKitSellValue(kit);
+    const loanVal = getKitLoanFee(kit);
+
     const el = document.createElement("div");
-    el.className = "kit-card";
-    el.style.borderColor = kit.color;
+    el.className = `kit-card ${onLoan ? "on-loan" : "selectable"} ${isSelected ? "selected-kit" : ""}`;
+    el.style.borderColor = isSelected ? "#facc15" : kit.color;
+
+    const actionsHTML = onLoan
+      ? `<div class="loan-banner" style="width:100%;">On Loan (${kit.loanGigsLeft} gig${kit.loanGigsLeft > 1 ? "s" : ""} left)</div>`
+      : `
+        <div class="card-actions" style="margin-top:0.25rem;">
+          <button data-action="loan-kit" class="loan-btn" title="Rent kit out for 2 gigs">
+            Loan +${loanVal}
+          </button>
+          <button data-action="sell-kit" class="sell-btn" title="Sell drum kit">
+            Sell +${sellVal}
+          </button>
+        </div>
+      `;
+
     el.innerHTML = `
       <div class="kit-ovr">${kit.ovr} OVR <span style="font-size:0.8rem; color:#4ade80;">(+${getKitBoost(kit)})</span></div>
       <div class="kit-name">${kit.name}</div>
       <div>${renderDrumKitSVG(kit.color)}</div>
-      <div class="kit-assigned">${owner ? `Equipped: ${owner.name}` : "Unassigned in Locker"}</div>
+      <div class="kit-assigned">${
+        isSelected
+          ? "Selected — click a drummer!"
+          : owner
+          ? `Equipped: ${owner.name}`
+          : "Unassigned in Locker"
+      }</div>
+      ${actionsHTML}
     `;
+
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      state = selectKit(state, kit.id);
+      render();
+    });
+
+    const loanBtn = el.querySelector('[data-action="loan-kit"]');
+    const sellBtn = el.querySelector('[data-action="sell-kit"]');
+
+    if (loanBtn) {
+      loanBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state = loanKit(state, kit.id);
+        saveState(state);
+        sound.playCoinSound();
+        render();
+      });
+    }
+
+    if (sellBtn) {
+      sellBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state = sellKit(state, kit.id);
+        saveState(state);
+        sound.playCoinSound();
+        render();
+      });
+    }
+
     kitsLockerEl.appendChild(el);
   }
 }
@@ -344,6 +425,17 @@ function render() {
     const wrapper = document.createElement("div");
     wrapper.innerHTML = buildDrummerCardHTML(d, true);
     const cardEl = wrapper.firstElementChild;
+
+    // Click drummer card while a drum kit is selected to assign it
+    cardEl.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      if (!state.selectedKitId || d.loanGigsLeft > 0) return;
+
+      state = equipKitToDrummer(state, state.selectedKitId, d.id);
+      saveState(state);
+      sound.playCoinSound();
+      render();
+    });
 
     const lineupBtn = cardEl.querySelector('[data-action="lineup"]');
     const kitBtn = cardEl.querySelector('[data-action="kit"]');
@@ -375,6 +467,13 @@ function render() {
   renderKitsLocker();
   logEl.textContent = state.log.slice(0, 12).join("\n");
 }
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.selectedKitId) {
+    state = { ...state, selectedKitId: null };
+    render();
+  }
+});
 
 muteBtn.addEventListener("click", () => {
   const isMuted = sound.toggleMute();
