@@ -1,0 +1,9 @@
+{
+  "name": "drm-game",
+  "version": "0.1.0",
+  "description": "DRM - Ultimate Team style drummer card & concert gig game",
+  "type": "module",
+  "scripts": {
+    "start": "npx serve ."
+  }
+}
