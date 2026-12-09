@@ -85,7 +85,7 @@
         border-radius: 14px;
         padding: 1rem;
         position: relative;
-        transition: transform 0.2s, box-shadow 0.2s;
+        transition: transform 0.2s, box-shadow 0.2s, border-color 0.15s;
       }
       .card:hover { transform: translateY(-3px); }
       .card.bronze { border-color: #b45309; box-shadow: 0 4px 18px rgba(180, 83, 9, 0.2); }
@@ -93,6 +93,14 @@
       .card.gold   { border-color: #eab308; box-shadow: 0 4px 22px rgba(234, 179, 8, 0.28); }
       .card.icon   { border-color: #38bdf8; box-shadow: 0 4px 26px rgba(56, 189, 248, 0.35); }
       .card.on-loan { opacity: 0.65; }
+      .card.assign-target {
+        cursor: pointer;
+        outline: 2px dashed #facc15;
+        outline-offset: 2px;
+      }
+      .card.assign-target:hover {
+        box-shadow: 0 0 22px rgba(250, 204, 21, 0.45);
+      }
 
       .card-top {
         display: flex;
@@ -165,9 +173,24 @@
         border-radius: 6px;
       }
 
+      .locker-hint {
+        font-size: 0.85rem;
+        color: #a1a1aa;
+        margin-top: -0.35rem;
+        margin-bottom: 0.5rem;
+      }
+      .locker-hint.active {
+        color: #facc15;
+        background: rgba(250, 204, 21, 0.12);
+        border: 1px solid rgba(250, 204, 21, 0.35);
+        padding: 0.45rem 0.75rem;
+        border-radius: 8px;
+        display: inline-block;
+      }
+
       .kit-card {
         background: #18181f;
-        border: 1px solid #2e2e3a;
+        border: 2px solid #2e2e3a;
         border-radius: 12px;
         padding: 0.8rem;
         display: flex;
@@ -175,7 +198,16 @@
         align-items: center;
         text-align: center;
         gap: 0.35rem;
+        transition: transform 0.15s, box-shadow 0.15s;
       }
+      .kit-card.selectable { cursor: pointer; }
+      .kit-card.selectable:hover { transform: translateY(-2px); }
+      .kit-card.selected-kit {
+        transform: translateY(-3px);
+        box-shadow: 0 0 22px rgba(250, 204, 21, 0.45);
+        background: #23222b;
+      }
+      .kit-card.on-loan { opacity: 0.65; }
       .kit-ovr { font-size: 1.25rem; font-weight: 900; color: #facc15; }
       .kit-name { font-weight: 800; font-size: 0.95rem; }
       .kit-assigned { font-size: 0.78rem; color: #a1a1aa; }
@@ -361,6 +393,7 @@
     <div id="roster" class="grid"></div>
 
     <h2>Drum Kits Locker</h2>
+    <div id="lockerHint" class="locker-hint"></div>
     <div id="kitsLocker" class="grid"></div>
 
     <h3>Concert & Transfer Log</h3>
