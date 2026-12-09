@@ -28,6 +28,7 @@
         padding-bottom: 1rem;
       }
       h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.5px; }
+      .header-right { display: flex; align-items: center; gap: 0.6rem; }
       .coins-badge {
         background: #27272a;
         padding: 0.45rem 0.9rem;
@@ -36,7 +37,21 @@
         color: #fbbf24;
         border: 1px solid #3f3f46;
       }
-      .actions { margin: 1.25rem 0; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+      .actions {
+        margin: 1.25rem 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem;
+      }
+      select {
+        padding: 0.52rem 0.75rem;
+        border-radius: 8px;
+        background: #18181f;
+        color: #f4f4f5;
+        border: 1px solid #3f3f46;
+        font-weight: 600;
+      }
       button {
         padding: 0.55rem 1rem;
         cursor: pointer;
@@ -146,19 +161,20 @@
         line-height: 1.45;
       }
 
-      /* Pack Walkout Overlay */
-      .pack-overlay {
+      /* Modals (Pack & Live Concert Stage) */
+      .overlay {
         position: fixed;
         inset: 0;
-        background: rgba(5, 5, 8, 0.92);
+        background: rgba(5, 5, 8, 0.94);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         z-index: 100;
+        padding: 1rem;
         animation: fadeIn 0.25s ease;
       }
-      .pack-overlay.hidden { display: none; }
+      .overlay.hidden { display: none; }
 
       .pack-box {
         width: 220px;
@@ -187,9 +203,84 @@
         margin-bottom: 1rem;
         color: #facc15;
       }
-      .walkout-card-holder {
-        width: 260px;
-        margin: 0 auto 1.25rem;
+      .walkout-card-holder { width: 260px; margin: 0 auto 1.25rem; }
+
+      /* Live Concert Stage */
+      .stage-arena {
+        width: 100%;
+        max-width: 780px;
+        background: radial-gradient(circle at top, #31102f 0%, #0d0d12 75%);
+        border: 2px solid #3f3f46;
+        border-radius: 18px;
+        padding: 1.5rem;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+      }
+      .spotlights {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(circle at 20% 0%, rgba(225, 29, 72, 0.22), transparent 50%),
+          radial-gradient(circle at 80% 0%, rgba(56, 189, 248, 0.22), transparent 50%);
+        transition: opacity 0.15s;
+      }
+      .stage-header {
+        font-size: 1.25rem;
+        font-weight: 900;
+        letter-spacing: 1px;
+        color: #facc15;
+        margin-bottom: 0.25rem;
+      }
+      .stage-sub { color: #d4d4d8; font-size: 0.9rem; margin-bottom: 1.25rem; }
+      .stage-band {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1.25rem;
+        margin: 1rem 0 1.5rem;
+      }
+      .performer {
+        background: rgba(24, 24, 31, 0.85);
+        border: 1px solid #3f3f46;
+        border-radius: 14px;
+        padding: 0.85rem 1rem;
+        width: 185px;
+        transition: transform 0.08s, border-color 0.08s;
+      }
+      .performer.hit-kick {
+        transform: scale(1.06);
+        border-color: #e11d48;
+        box-shadow: 0 0 20px rgba(225, 29, 72, 0.45);
+      }
+      .performer.hit-snare {
+        transform: translateY(-6px);
+        border-color: #facc15;
+        box-shadow: 0 0 20px rgba(250, 204, 21, 0.45);
+      }
+      .performer.hit-crash {
+        transform: rotate(-2deg) scale(1.05);
+        border-color: #38bdf8;
+        box-shadow: 0 0 24px rgba(56, 189, 248, 0.55);
+      }
+      .drum-kit-graphic {
+        margin-top: -8px;
+      }
+      .crowd-bar-wrap {
+        max-width: 420px;
+        margin: 0 auto 1rem;
+        background: #18181b;
+        border-radius: 999px;
+        height: 14px;
+        overflow: hidden;
+        border: 1px solid #3f3f46;
+      }
+      .crowd-bar-fill {
+        height: 100%;
+        width: 40%;
+        background: linear-gradient(90deg, #e11d48, #facc15, #22c55e);
+        transition: width 0.2s;
       }
 
       @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -210,11 +301,20 @@
         <h1>DRM — Drummer Roster Manager</h1>
         <small id="status" style="color: #a1a1aa;"></small>
       </div>
-      <div class="coins-badge" id="coinsDisplay">250 Coins</div>
+      <div class="header-right">
+        <button id="muteBtn" class="secondary">Sound: ON</button>
+        <div class="coins-badge" id="coinsDisplay">250 Coins</div>
+      </div>
     </header>
 
     <div class="actions">
       <button id="packBtn">Open Pro Pack (100 Coins)</button>
+      <select id="songSelect" aria-label="Choose Setlist Song">
+        <option value="punk">Track: Punk Blast (165 BPM)</option>
+        <option value="funk">Track: Pocket Funk (118 BPM)</option>
+        <option value="jazz">Track: Midnight Jazz (135 BPM)</option>
+        <option value="rock">Track: Arena Rock (126 BPM)</option>
+      </select>
       <button id="gigBtn" class="secondary">Play Club Gig</button>
       <button id="arenaBtn" class="secondary">Play Festival Set</button>
     </div>
@@ -226,7 +326,7 @@
     <pre id="log"></pre>
 
     <!-- Pack Opening Modal -->
-    <div id="packOverlay" class="pack-overlay hidden">
+    <div id="packOverlay" class="overlay hidden">
       <div id="packShaking" class="pack-box">
         <div>DRM</div>
         <div style="font-size: 0.85rem; margin-top: 0.4rem;">OPENING PACK...</div>
@@ -235,6 +335,26 @@
         <div id="walkoutBanner" class="walkout-banner">WALKOUT!</div>
         <div id="walkoutCardHolder" class="walkout-card-holder"></div>
         <button id="closePackBtn">Send to Club</button>
+      </div>
+    </div>
+
+    <!-- Live Concert Stage Modal -->
+    <div id="stageOverlay" class="overlay hidden">
+      <div class="stage-arena">
+        <div id="spotlights" class="spotlights"></div>
+        <div id="stageTitle" class="stage-header">LIVE CLUB GIG</div>
+        <div id="stageSongLabel" class="stage-sub">Now Playing: Punk Blast</div>
+
+        <div class="crowd-bar-wrap">
+          <div id="crowdBar" class="crowd-bar-fill"></div>
+        </div>
+        <div id="crowdText" style="font-size: 0.85rem; font-weight: 700; margin-bottom: 0.75rem;">
+          Crowd Hype: 50%
+        </div>
+
+        <div id="stageBand" class="stage-band"></div>
+
+        <button id="finishShowBtn" class="secondary">Finish Set Early</button>
       </div>
     </div>
 
