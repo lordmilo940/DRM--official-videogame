@@ -2,8 +2,45 @@ const ARCHETYPES = ["Blast Beat", "Pocket Groove", "Jazz Swing", "Poly-Rhythm"];
 const FIRST_NAMES = ["Kael", "Nora", "Tariq", "Mina", "Jax", "Sora", "Leo", "Cleo", "Dante", "Zara"];
 const LAST_NAMES = ["Vance", "Kowalski", "Okafor", "Lindqvist", "Reyes", "Chen", "Mercer", "Novak"];
 
+const KIT_PREFIXES = ["Garage", "Maple", " Birch", "Studio", "Titan", "Velvet", "Chrome", "Apex"];
+const KIT_MODELS = ["Shells", "Custom Kit", "Tour Rig", "Signature Kit"];
+const KIT_COLORS = ["#e11d48", "#38bdf8", "#facc15", "#a855f7", "#22c55e", "#f97316"];
+
 const SKIN_TONES = ["#f8d5c2", "#e0ac8b", "#c6865c", "#8d5524", "#5c3818"];
 const HAIR_COLORS = ["#18181b", "#451a03", "#b45309", "#d97706", "#e11d48", "#38bdf8", "#e4e4e7"];
+
+export const PACK_TIERS = {
+  starter: {
+    id: "starter",
+    name: "Starter Pack",
+    cost: 80,
+    minStat: 56,
+    maxStat: 79,
+    minKitOvr: 55,
+    maxKitOvr: 76,
+    includesKit: false,
+  },
+  pro: {
+    id: "pro",
+    name: "Pro Pack",
+    cost: 120,
+    minStat: 64,
+    maxStat: 88,
+    minKitOvr: 65,
+    maxKitOvr: 86,
+    includesKit: true,
+  },
+  headliner: {
+    id: "headliner",
+    name: "Headliner Pack",
+    cost: 200,
+    minStat: 75,
+    maxStat: 95,
+    minKitOvr: 78,
+    maxKitOvr: 94,
+    includesKit: true,
+  },
+};
 
 export const SONGS = {
   punk: {
@@ -48,6 +85,16 @@ export function getRarity(ovr) {
   return "bronze";
 }
 
+export function getKitBoost(kit) {
+  if (!kit) return 0;
+  return Math.max(1, Math.round((kit.ovr - 55) / 6));
+}
+
+export function getEffectiveOvr(drummer, state) {
+  const kit = state.kits.find((k) => k.id === drummer.equippedKitId);
+  return drummer.ovr + getKitBoost(kit);
+}
+
 export function getSellValue(drummer) {
   return Math.round(drummer.ovr * 1.4);
 }
@@ -60,10 +107,25 @@ function generateAppearance(rand) {
   return {
     skin: SKIN_TONES[rand(0, SKIN_TONES.length - 1)],
     hair: HAIR_COLORS[rand(0, HAIR_COLORS.length - 1)],
-    hairStyle: rand(0, 2),      // 0: spiky, 1: long, 2: mohawk
+    hairStyle: rand(0, 2),
     glasses: rand(0, 1) === 1,
     headphones: rand(0, 1) === 1,
     smile: rand(0, 1) === 1,
+  };
+}
+
+export function createDrumKit(id, minOvr = 60, maxOvr = 85) {
+  const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+  const ovr = rand(minOvr, maxOvr);
+  const prefix = KIT_PREFIXES[rand(0, KIT_PREFIXES.length - 1)].trim();
+  const model = KIT_MODELS[rand(0, KIT_MODELS.length - 1)];
+  const color = KIT_COLORS[rand(0, KIT_COLORS.length - 1)];
+  return {
+    id,
+    name: `${prefix} ${model}`,
+    ovr,
+    rarity: getRarity(ovr),
+    color,
   };
 }
 
@@ -113,7 +175,6 @@ export function renderAvatarSVG(app) {
   `;
 }
 
-// Same clean flat-vector SVG style as the drummer portraits
 export function renderDrumKitSVG(accentColor = "#e11d48") {
   return `
     <svg viewBox="0 0 120 56" width="120" height="56" xmlns="http://www.w3.org/2000/svg">
@@ -129,7 +190,7 @@ export function renderDrumKitSVG(accentColor = "#e11d48") {
   `;
 }
 
-export function createDrummer(id, minStat = 55, maxStat = 85) {
+export function createDrummer(id, minStat = 55, maxStat = 85, equippedKitId = null) {
   const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
   const name = `${FIRST_NAMES[rand(0, FIRST_NAMES.length - 1)]} ${LAST_NAMES[rand(0, LAST_NAMES.length - 1)]}`;
   const archetype = ARCHETYPES[rand(0, ARCHETYPES.length - 1)];
@@ -148,47 +209,94 @@ export function createDrummer(id, minStat = 55, maxStat = 85) {
     ovr,
     rarity: getRarity(ovr),
     appearance: generateAppearance(rand),
+    equippedKitId,
     loanGigsLeft: 0,
   };
 }
 
 export function createInitialState() {
+  const kit1 = createDrumKit("k-1", 62, 72);
+  const kit2 = createDrumKit("k-2", 60, 70);
   const starter = [
-    createDrummer("d-1", 62, 74),
-    createDrummer("d-2", 60, 72),
-    createDrummer("d-3", 58, 70),
+    createDrummer("d-1", 62, 74, kit1.id),
+    createDrummer("d-2", 60, 72, kit2.id),
+    createDrummer("d-3", 58, 70, null),
   ];
   return {
-    coins: 250,
+    coins: 260,
     club: starter,
+    kits: [kit1, kit2],
     lineupIds: starter.map((d) => d.id),
-    log: ["Welcome to DRM! Pick a track and hit the stage with your drummers."],
+    log: ["Welcome to DRM! Equip drum kits for OVR boosts, open packs, and tour."],
   };
 }
 
-export function openPack(state, cost = 100) {
-  if (state.coins < cost) {
+export function openPack(state, tierKey = "pro") {
+  const tier = PACK_TIERS[tierKey] || PACK_TIERS.pro;
+  if (state.coins < tier.cost) {
     return {
-      state: { ...state, log: ["Not enough coins to open a pack.", ...state.log] },
-      pulled: null,
+      state: {
+        ...state,
+        log: [`Not enough coins for ${tier.name} (${tier.cost} coins).`, ...state.log],
+      },
+      pulledDrummer: null,
+      pulledKit: null,
+      tier,
     };
   }
-  const pulled = createDrummer(
-    `d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    60,
-    93
-  );
+
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const pulledDrummer = createDrummer(`d-${stamp}`, tier.minStat, tier.maxStat, null);
+
+  let pulledKit = null;
+  const shouldDropKit = tier.includesKit || Math.random() < 0.35;
+  if (shouldDropKit) {
+    pulledKit = createDrumKit(`k-${stamp}`, tier.minKitOvr, tier.maxKitOvr);
+  }
+
+  const summaryParts = [
+    `${pulledDrummer.name} (${pulledDrummer.rarity.toUpperCase()} — ${pulledDrummer.ovr} OVR)`,
+  ];
+  if (pulledKit) {
+    summaryParts.push(`${pulledKit.name} (${pulledKit.ovr} KIT OVR)`);
+  }
+
   return {
-    pulled,
+    tier,
+    pulledDrummer,
+    pulledKit,
     state: {
       ...state,
-      coins: state.coins - cost,
-      club: [pulled, ...state.club],
-      log: [
-        `PACK PULL: ${pulled.name} (${pulled.rarity.toUpperCase()} — ${pulled.ovr} OVR)!`,
-        ...state.log,
-      ],
+      coins: state.coins - tier.cost,
+      club: [pulledDrummer, ...state.club],
+      kits: pulledKit ? [pulledKit, ...state.kits] : state.kits,
+      log: [`${tier.name.toUpperCase()}: Pulled ${summaryParts.join(" + ")}!`, ...state.log],
     },
+  };
+}
+
+export function equipKitToDrummer(state, kitId, drummerId) {
+  const kit = state.kits.find((k) => k.id === kitId);
+  const drummer = state.club.find((d) => d.id === drummerId);
+  if (!kit || !drummer || drummer.loanGigsLeft > 0) return state;
+
+  const updatedClub = state.club.map((d) => {
+    if (d.id === drummerId) {
+      return { ...d, equippedKitId: kitId };
+    }
+    if (d.equippedKitId === kitId) {
+      return { ...d, equippedKitId: null };
+    }
+    return d;
+  });
+
+  return {
+    ...state,
+    club: updatedClub,
+    log: [
+      `EQUIPPED: ${drummer.name} now plays the ${kit.name} (${kit.ovr} OVR, +${getKitBoost(kit)} OVR).`,
+      ...state.log,
+    ],
   };
 }
 
@@ -259,7 +367,7 @@ export function getActiveBand(state) {
 export function playConcert(state, venue, songName = "Setlist") {
   const pool = getActiveBand(state);
   const avgOvr = Math.round(
-    pool.reduce((sum, d) => sum + d.ovr, 0) / Math.max(pool.length, 1)
+    pool.reduce((sum, d) => sum + getEffectiveOvr(d, state), 0) / Math.max(pool.length, 1)
   );
 
   const targetOvr = venue === "festival" ? 78 : 65;
@@ -281,7 +389,7 @@ export function playConcert(state, venue, songName = "Setlist") {
   });
 
   const newLogs = [
-    `${label} — "${songName}" (Avg OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
+    `${label} — "${songName}" (Avg Eff. OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
   ];
   if (returnedNames.length > 0) {
     newLogs.unshift(`LOAN RETURN: ${returnedNames.join(", ")} returned from tour!`);
