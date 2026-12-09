@@ -4,31 +4,67 @@ import {
   playConcert,
   sellDrummer,
   loanDrummer,
+  equipKitToDrummer,
   getSellValue,
   getLoanFee,
+  getKitBoost,
+  getEffectiveOvr,
   getActiveBand,
   renderAvatarSVG,
   renderDrumKitSVG,
+  PACK_TIERS,
   SONGS,
 } from "./game.js";
 import { sound } from "./audio.js";
 
-let state = createInitialState();
+const SAVE_KEY = "drm_club_save_v2";
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return createInitialState();
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      Array.isArray(parsed.club) &&
+      Array.isArray(parsed.kits) &&
+      typeof parsed.coins === "number"
+    ) {
+      return parsed;
+    }
+  } catch (err) {
+    console.warn("Could not load DRM save:", err);
+  }
+  return createInitialState();
+}
+
+function saveState(currentState) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(currentState));
+  } catch (err) {
+    console.warn("Could not save DRM progress:", err);
+  }
+}
+
+let state = loadState();
 let showTimer = null;
 
 const statusEl = document.getElementById("status");
 const coinsDisplayEl = document.getElementById("coinsDisplay");
 const rosterEl = document.getElementById("roster");
+const kitsLockerEl = document.getElementById("kitsLocker");
 const logEl = document.getElementById("log");
 const muteBtn = document.getElementById("muteBtn");
+const resetBtn = document.getElementById("resetBtn");
 const songSelect = document.getElementById("songSelect");
 
 // Pack Animation Elements
 const packOverlay = document.getElementById("packOverlay");
 const packShaking = document.getElementById("packShaking");
+const packOpeningLabel = document.getElementById("packOpeningLabel");
 const walkoutStage = document.getElementById("walkoutStage");
 const walkoutBanner = document.getElementById("walkoutBanner");
-const walkoutCardHolder = document.getElementById("walkoutCardHolder");
+const walkoutItems = document.getElementById("walkoutItems");
 
 // Live Stage Elements
 const stageOverlay = document.getElementById("stageOverlay");
@@ -52,14 +88,38 @@ function toggleLineup(id) {
       ? state.lineupIds.filter((item) => item !== id)
       : [...state.lineupIds.slice(-2), id],
   };
+  saveState(state);
   render();
 }
 
-function buildCardHTML(d, interactive = true) {
+function cycleKitForDrummer(drummerId) {
+  const availableKits = state.kits;
+  if (availableKits.length === 0) return;
+
+  const drummer = state.club.find((d) => d.id === drummerId);
+  if (!drummer || drummer.loanGigsLeft > 0) return;
+
+  const currentIdx = availableKits.findIndex((k) => k.id === drummer.equippedKitId);
+  const nextKit = availableKits[(currentIdx + 1) % availableKits.length];
+
+  state = equipKitToDrummer(state, nextKit.id, drummerId);
+  saveState(state);
+  sound.playCoinSound();
+  render();
+}
+
+function buildDrummerCardHTML(d, interactive = true) {
   const inLineup = state.lineupIds.includes(d.id);
   const onLoan = d.loanGigsLeft > 0;
   const sellVal = getSellValue(d);
   const loanVal = getLoanFee(d);
+  const equippedKit = state.kits.find((k) => k.id === d.equippedKitId);
+  const boost = getKitBoost(equippedKit);
+  const effOvr = getEffectiveOvr(d, state);
+
+  const kitLabel = equippedKit
+    ? `Kit: ${equippedKit.name} (${equippedKit.ovr} OVR)`
+    : "Kit: Stock Club Kit";
 
   let footerHTML = "";
   if (interactive) {
@@ -70,6 +130,9 @@ function buildCardHTML(d, interactive = true) {
         <div class="card-actions">
           <button data-action="lineup" class="secondary ${inLineup ? "active-lineup" : ""}">
             ${inLineup ? "In Lineup" : "Lineup"}
+          </button>
+          <button data-action="kit" class="equip-btn" title="Cycle equipped drum kit">
+            Swap Kit
           </button>
           <button data-action="loan" class="loan-btn" title="Loan for 2 gigs">
             Loan +${loanVal}
@@ -85,12 +148,16 @@ function buildCardHTML(d, interactive = true) {
   return `
     <div class="card ${d.rarity} ${onLoan ? "on-loan" : ""}">
       <div class="card-top">
-        <div class="ovr">${d.ovr}</div>
+        <div class="ovr-group">
+          <div class="ovr">${effOvr}</div>
+          ${boost > 0 ? `<span class="ovr-boost">+${boost}</span>` : ""}
+        </div>
         <span class="rarity-tag">${d.rarity}</span>
       </div>
       <div class="avatar-wrap">${renderAvatarSVG(d.appearance)}</div>
       <div class="drummer-name">${d.name}</div>
       <div class="archetype">${d.archetype}</div>
+      <div class="kit-tag">${kitLabel}</div>
       <div class="stats-grid">
         <div>SPD: <strong>${d.stats.speed}</strong></div>
         <div>GRV: <strong>${d.stats.groove}</strong></div>
@@ -102,8 +169,21 @@ function buildCardHTML(d, interactive = true) {
   `;
 }
 
-function triggerPackAnimation(drummer) {
+function buildKitWalkoutHTML(kit) {
+  return `
+    <div class="kit-card" style="width: 220px; border-color: ${kit.color};">
+      <div class="kit-ovr">${kit.ovr} KIT OVR</div>
+      <div class="kit-name">${kit.name}</div>
+      <div>${renderDrumKitSVG(kit.color)}</div>
+      <div class="kit-assigned">+${getKitBoost(kit)} Drummer OVR Boost</div>
+    </div>
+  `;
+}
+
+function triggerPackAnimation(result) {
+  const { tier, pulledDrummer, pulledKit } = result;
   sound.playPackRoll();
+  packOpeningLabel.textContent = `OPENING ${tier.name.toUpperCase()}...`;
   packOverlay.classList.remove("hidden");
   packShaking.classList.remove("hidden");
   walkoutStage.classList.add("hidden");
@@ -111,17 +191,31 @@ function triggerPackAnimation(drummer) {
   setTimeout(() => {
     packShaking.classList.add("hidden");
     walkoutStage.classList.remove("hidden");
-    sound.playWalkoutFanfare(drummer.rarity);
+    sound.playWalkoutFanfare(pulledDrummer.rarity);
 
     walkoutBanner.textContent =
-      drummer.rarity === "icon"
-        ? "ICON WALKOUT!!"
-        : drummer.rarity === "gold"
-        ? "GOLD WALKOUT!"
-        : `${drummer.rarity.toUpperCase()} SIGNING`;
+      pulledDrummer.rarity === "icon"
+        ? `${tier.name} · ICON WALKOUT!!`
+        : pulledDrummer.rarity === "gold"
+        ? `${tier.name} · GOLD WALKOUT!`
+        : `${tier.name} · ${pulledDrummer.rarity.toUpperCase()} SIGNING`;
 
-    walkoutCardHolder.innerHTML = buildCardHTML(drummer, false);
+    let itemsHTML = `<div class="walkout-card-holder">${buildDrummerCardHTML(pulledDrummer, false)}</div>`;
+    if (pulledKit) {
+      itemsHTML += buildKitWalkoutHTML(pulledKit);
+    }
+    walkoutItems.innerHTML = itemsHTML;
   }, 1100);
+}
+
+function handlePackPurchase(tierKey) {
+  const result = openPack(state, tierKey);
+  state = result.state;
+  saveState(state);
+  render();
+  if (result.pulledDrummer) {
+    triggerPackAnimation(result);
+  }
 }
 
 function startLiveConcert(venue) {
@@ -129,7 +223,7 @@ function startLiveConcert(venue) {
   const song = SONGS[songKey] || SONGS.punk;
   const band = getActiveBand(state);
   const avgOvr = Math.round(
-    band.reduce((s, d) => s + d.ovr, 0) / Math.max(band.length, 1)
+    band.reduce((s, d) => s + getEffectiveOvr(d, state), 0) / Math.max(band.length, 1)
   );
   const targetOvr = venue === "festival" ? 78 : 65;
   const finalHype = Math.min(100, Math.max(35, 70 + (avgOvr - targetOvr) * 2));
@@ -138,16 +232,19 @@ function startLiveConcert(venue) {
   stageSongLabel.textContent = `Now Playing: "${song.name}" (${song.bpm} BPM)`;
 
   stageBand.innerHTML = band
-    .map(
-      (d) => `
-      <div class="performer" id="perf-${d.id}">
-        <div class="avatar-wrap" style="margin:0 auto 0.25rem;">${renderAvatarSVG(d.appearance)}</div>
-        <div class="drum-kit-graphic">${renderDrumKitSVG(d.appearance.hair)}</div>
-        <div style="font-weight:800; font-size:0.9rem; margin-top:0.2rem;">${d.name}</div>
-        <div style="font-size:0.75rem; color:#facc15;">${d.ovr} OVR · ${d.archetype}</div>
-      </div>
-    `
-    )
+    .map((d) => {
+      const equippedKit = state.kits.find((k) => k.id === d.equippedKitId);
+      const kitColor = equippedKit ? equippedKit.color : d.appearance.hair;
+      const effOvr = getEffectiveOvr(d, state);
+      return `
+        <div class="performer" id="perf-${d.id}">
+          <div class="avatar-wrap" style="margin:0 auto 0.25rem;">${renderAvatarSVG(d.appearance)}</div>
+          <div class="drum-kit-graphic">${renderDrumKitSVG(kitColor)}</div>
+          <div style="font-weight:800; font-size:0.9rem; margin-top:0.2rem;">${d.name}</div>
+          <div style="font-size:0.75rem; color:#facc15;">${effOvr} OVR · ${d.archetype}</div>
+        </div>
+      `;
+    })
     .join("");
 
   stageOverlay.classList.remove("hidden");
@@ -163,6 +260,7 @@ function startLiveConcert(venue) {
     }
     stageOverlay.classList.add("hidden");
     state = playConcert(state, venue, song.name);
+    saveState(state);
     sound.playCoinSound();
     render();
   };
@@ -215,29 +313,49 @@ function startLiveConcert(venue) {
   showTimer = setInterval(tick, stepMs);
 }
 
+function renderKitsLocker() {
+  kitsLockerEl.innerHTML = "";
+  for (const kit of state.kits) {
+    const owner = state.club.find((d) => d.equippedKitId === kit.id);
+    const el = document.createElement("div");
+    el.className = "kit-card";
+    el.style.borderColor = kit.color;
+    el.innerHTML = `
+      <div class="kit-ovr">${kit.ovr} OVR <span style="font-size:0.8rem; color:#4ade80;">(+${getKitBoost(kit)})</span></div>
+      <div class="kit-name">${kit.name}</div>
+      <div>${renderDrumKitSVG(kit.color)}</div>
+      <div class="kit-assigned">${owner ? `Equipped: ${owner.name}` : "Unassigned in Locker"}</div>
+    `;
+    kitsLockerEl.appendChild(el);
+  }
+}
+
 function render() {
   const active = getActiveBand(state);
   const avgOvr = Math.round(
-    active.reduce((s, d) => s + d.ovr, 0) / Math.max(active.length, 1)
+    active.reduce((s, d) => s + getEffectiveOvr(d, state), 0) / Math.max(active.length, 1)
   );
 
   coinsDisplayEl.textContent = `${state.coins} Coins`;
-  statusEl.textContent = `Stage Lineup (${active.length}/3): Avg OVR ${avgOvr} · Club Size: ${state.club.length}`;
+  statusEl.textContent = `Stage Lineup (${active.length}/3): Avg Eff. OVR ${avgOvr} · Drummers: ${state.club.length} · Kits: ${state.kits.length} · Auto-Saved`;
 
   rosterEl.innerHTML = "";
   for (const d of state.club) {
     const wrapper = document.createElement("div");
-    wrapper.innerHTML = buildCardHTML(d, true);
+    wrapper.innerHTML = buildDrummerCardHTML(d, true);
     const cardEl = wrapper.firstElementChild;
 
     const lineupBtn = cardEl.querySelector('[data-action="lineup"]');
+    const kitBtn = cardEl.querySelector('[data-action="kit"]');
     const loanBtn = cardEl.querySelector('[data-action="loan"]');
     const sellBtn = cardEl.querySelector('[data-action="sell"]');
 
     if (lineupBtn) lineupBtn.addEventListener("click", () => toggleLineup(d.id));
+    if (kitBtn) kitBtn.addEventListener("click", () => cycleKitForDrummer(d.id));
     if (loanBtn) {
       loanBtn.addEventListener("click", () => {
         state = loanDrummer(state, d.id);
+        saveState(state);
         sound.playCoinSound();
         render();
       });
@@ -245,6 +363,7 @@ function render() {
     if (sellBtn) {
       sellBtn.addEventListener("click", () => {
         state = sellDrummer(state, d.id);
+        saveState(state);
         sound.playCoinSound();
         render();
       });
@@ -253,6 +372,7 @@ function render() {
     rosterEl.appendChild(cardEl);
   }
 
+  renderKitsLocker();
   logEl.textContent = state.log.slice(0, 12).join("\n");
 }
 
@@ -261,14 +381,18 @@ muteBtn.addEventListener("click", () => {
   muteBtn.textContent = isMuted ? "Sound: OFF" : "Sound: ON";
 });
 
-document.getElementById("packBtn").addEventListener("click", () => {
-  const result = openPack(state);
-  state = result.state;
-  render();
-  if (result.pulled) {
-    triggerPackAnimation(result.pulled);
+resetBtn.addEventListener("click", () => {
+  if (confirm("Reset your DRM club and drum kits locker and start fresh?")) {
+    localStorage.removeItem(SAVE_KEY);
+    state = createInitialState();
+    saveState(state);
+    render();
   }
 });
+
+document.getElementById("starterPackBtn").addEventListener("click", () => handlePackPurchase("starter"));
+document.getElementById("proPackBtn").addEventListener("click", () => handlePackPurchase("pro"));
+document.getElementById("headlinerPackBtn").addEventListener("click", () => handlePackPurchase("headliner"));
 
 document.getElementById("closePackBtn").addEventListener("click", () => {
   packOverlay.classList.add("hidden");
