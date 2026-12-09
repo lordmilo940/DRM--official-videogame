@@ -1,10 +1,85 @@
 const ARCHETYPES = ["Blast Beat", "Pocket Groove", "Jazz Swing", "Poly-Rhythm"];
-const FIRST_NAMES = ["Kael", "Nora", "Tariq", "Mina", "Jax", "Sora", "leo", "Cleo"];
-const LAST_NAMES = ["Vance", "Kowalski", "Okafor", "Lindqvist", "Reyes", "Chen"];
+const FIRST_NAMES = ["Kael", "Nora", "Tariq", "Mina", "Jax", "Sora", "Leo", "Cleo", "Dante", "Zara"];
+const LAST_NAMES = ["Vance", "Kowalski", "Okafor", "Lindqvist", "Reyes", "Chen", "Mercer", "Novak"];
+
+const SKIN_TONES = ["#f8d5c2", "#e0ac8b", "#c6865c", "#8d5524", "#5c3818"];
+const HAIR_COLORS = ["#18181b", "#451a03", "#b45309", "#d97706", "#e11d48", "#38bdf8", "#e4e4e7"];
 
 export function calcOvr(stats) {
   const { speed, groove, stamina, dynamics } = stats;
   return Math.round(speed * 0.25 + groove * 0.3 + stamina * 0.2 + dynamics * 0.25);
+}
+
+export function getRarity(ovr) {
+  if (ovr >= 88) return "icon";
+  if (ovr >= 78) return "gold";
+  if (ovr >= 68) return "silver";
+  return "bronze";
+}
+
+export function getSellValue(drummer) {
+  return Math.round(drummer.ovr * 1.4);
+}
+
+export function getLoanFee(drummer) {
+  return Math.round(drummer.ovr * 0.65);
+}
+
+function generateAppearance(rand) {
+  return {
+    skin: SKIN_TONES[rand(0, SKIN_TONES.length - 1)],
+    hair: HAIR_COLORS[rand(0, HAIR_COLORS.length - 1)],
+    hairStyle: rand(0, 2),      // 0: spiky, 1: long, 2: mohawk
+    glasses: rand(0, 1) === 1,
+    headphones: rand(0, 1) === 1,
+    smile: rand(0, 1) === 1,
+  };
+}
+
+export function renderAvatarSVG(app) {
+  const hairBack =
+    app.hairStyle === 1
+      ? `<rect x="20" y="25" width="60" height="55" rx="22" fill="${app.hair}" />`
+      : "";
+
+  let hairFront = "";
+  if (app.hairStyle === 0) {
+    hairFront = `<path d="M24 38 L32 16 L44 30 L50 12 L58 30 L68 16 L76 38 Z" fill="${app.hair}" />`;
+  } else if (app.hairStyle === 1) {
+    hairFront = `<path d="M24 40 Q50 18 76 40 L76 30 Q50 10 24 30 Z" fill="${app.hair}" />`;
+  } else {
+    hairFront = `<rect x="43" y="10" width="14" height="26" rx="6" fill="${app.hair}" />`;
+  }
+
+  const headphones = app.headphones
+    ? `<path d="M20 48 A30 30 0 0 1 80 48" fill="none" stroke="#e11d48" stroke-width="5"/>
+       <rect x="15" y="42" width="8" height="18" rx="4" fill="#27272a"/>
+       <rect x="77" y="42" width="8" height="18" rx="4" fill="#27272a"/>`
+    : "";
+
+  const eyes = app.glasses
+    ? `<rect x="30" y="44" width="16" height="9" rx="2" fill="#09090b"/>
+       <rect x="54" y="44" width="16" height="9" rx="2" fill="#09090b"/>
+       <line x1="46" y1="48" x2="54" y2="48" stroke="#09090b" stroke-width="2"/>`
+    : `<circle cx="39" cy="48" r="3" fill="#18181b"/>
+       <circle cx="61" cy="48" r="3" fill="#18181b"/>`;
+
+  const mouth = app.smile
+    ? `<path d="M40 63 Q50 72 60 63" fill="none" stroke="#18181b" stroke-width="2.5" stroke-linecap="round"/>`
+    : `<line x1="42" y1="65" x2="58" y2="65" stroke="#18181b" stroke-width="2.5" stroke-linecap="round"/>`;
+
+  return `
+    <svg viewBox="0 0 100 100" width="82" height="82" xmlns="http://www.w3.org/2000/svg">
+      ${hairBack}
+      <rect x="41" y="70" width="18" height="22" rx="6" fill="${app.skin}" />
+      <path d="M22 96 Q50 82 78 96 Z" fill="#27272a" />
+      <rect x="26" y="26" width="48" height="52" rx="24" fill="${app.skin}" />
+      ${hairFront}
+      ${headphones}
+      ${eyes}
+      ${mouth}
+    </svg>
+  `;
 }
 
 export function createDrummer(id, minStat = 55, maxStat = 85) {
@@ -17,7 +92,17 @@ export function createDrummer(id, minStat = 55, maxStat = 85) {
     stamina: rand(minStat, maxStat),
     dynamics: rand(minStat, maxStat),
   };
-  return { id, name, archetype, stats, ovr: calcOvr(stats) };
+  const ovr = calcOvr(stats);
+  return {
+    id,
+    name,
+    archetype,
+    stats,
+    ovr,
+    rarity: getRarity(ovr),
+    appearance: generateAppearance(rand),
+    loanGigsLeft: 0,
+  };
 }
 
 export function createInitialState() {
@@ -30,27 +115,103 @@ export function createInitialState() {
     coins: 250,
     club: starter,
     lineupIds: starter.map((d) => d.id),
-    log: ["Welcome to DRM! Pick your best drummers and hit the stage."],
+    log: ["Welcome to DRM! Open packs, build your 3-drummer stage lineup, and tour."],
   };
 }
 
 export function openPack(state, cost = 100) {
   if (state.coins < cost) {
-    return { ...state, log: ["Not enough coins to open a pack.", ...state.log] };
+    return {
+      state: { ...state, log: ["Not enough coins to open a pack.", ...state.log] },
+      pulled: null,
+    };
   }
-  const pulled = createDrummer(`d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 60, 92);
+  const pulled = createDrummer(
+    `d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    60,
+    93
+  );
+  return {
+    pulled,
+    state: {
+      ...state,
+      coins: state.coins - cost,
+      club: [pulled, ...state.club],
+      log: [
+        `PACK PULL: ${pulled.name} (${pulled.rarity.toUpperCase()} — ${pulled.ovr} OVR)!`,
+        ...state.log,
+      ],
+    },
+  };
+}
+
+export function sellDrummer(state, id) {
+  const available = state.club.filter((d) => d.loanGigsLeft === 0);
+  if (available.length <= 1) {
+    return { ...state, log: ["You must keep at least 1 available drummer in your club!", ...state.log] };
+  }
+  const target = state.club.find((d) => d.id === id);
+  if (!target || target.loanGigsLeft > 0) return state;
+
+  const value = getSellValue(target);
+  const nextClub = state.club.filter((d) => d.id !== id);
+  let nextLineup = state.lineupIds.filter((item) => item !== id);
+  if (nextLineup.length === 0 && nextClub.length > 0) {
+    const fallback = nextClub.find((d) => d.loanGigsLeft === 0);
+    if (fallback) nextLineup = [fallback.id];
+  }
+
   return {
     ...state,
-    coins: state.coins - cost,
-    club: [pulled, ...state.club],
-    log: [`Pulled ${pulled.name} (${pulled.archetype}) — OVR ${pulled.ovr}!`, ...state.log],
+    coins: state.coins + value,
+    club: nextClub,
+    lineupIds: nextLineup,
+    log: [`SOLD: ${target.name} (${target.ovr} OVR) for +${value} coins.`, ...state.log],
+  };
+}
+
+export function loanDrummer(state, id) {
+  const available = state.club.filter((d) => d.loanGigsLeft === 0);
+  if (available.length <= 1) {
+    return { ...state, log: ["You need at least 1 drummer staying at the club!", ...state.log] };
+  }
+  const target = state.club.find((d) => d.id === id);
+  if (!target || target.loanGigsLeft > 0) return state;
+
+  const fee = getLoanFee(target);
+  const nextClub = state.club.map((d) =>
+    d.id === id ? { ...d, loanGigsLeft: 2 } : d
+  );
+  let nextLineup = state.lineupIds.filter((item) => item !== id);
+  if (nextLineup.length === 0) {
+    const fallback = nextClub.find((d) => d.loanGigsLeft === 0);
+    if (fallback) nextLineup = [fallback.id];
+  }
+
+  return {
+    ...state,
+    coins: state.coins + fee,
+    club: nextClub,
+    lineupIds: nextLineup,
+    log: [
+      `LOANED OUT: ${target.name} went on a 2-gig tour (+${fee} coins loan fee).`,
+      ...state.log,
+    ],
   };
 }
 
 export function playConcert(state, venue) {
-  const active = state.club.filter((d) => state.lineupIds.includes(d.id));
-  const pool = active.length > 0 ? active : state.club.slice(0, 3);
-  const avgOvr = Math.round(pool.reduce((sum, d) => sum + d.ovr, 0) / Math.max(pool.length, 1));
+  const active = state.club.filter(
+    (d) => state.lineupIds.includes(d.id) && d.loanGigsLeft === 0
+  );
+  const pool =
+    active.length > 0
+      ? active
+      : state.club.filter((d) => d.loanGigsLeft === 0).slice(0, 3);
+
+  const avgOvr = Math.round(
+    pool.reduce((sum, d) => sum + d.ovr, 0) / Math.max(pool.length, 1)
+  );
 
   const targetOvr = venue === "festival" ? 78 : 65;
   const basePayout = venue === "festival" ? 180 : 90;
@@ -60,12 +221,27 @@ export function playConcert(state, venue) {
   const crowdRating = Math.min(100, Math.max(35, 70 + (avgOvr - targetOvr) * 2));
   const label = venue === "festival" ? "Festival Set" : "Club Gig";
 
+  const returnedNames = [];
+  const updatedClub = state.club.map((d) => {
+    if (d.loanGigsLeft > 0) {
+      const remaining = d.loanGigsLeft - 1;
+      if (remaining === 0) returnedNames.push(d.name);
+      return { ...d, loanGigsLeft: remaining };
+    }
+    return d;
+  });
+
+  const newLogs = [
+    `${label} (Avg OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
+  ];
+  if (returnedNames.length > 0) {
+    newLogs.unshift(`LOAN RETURN: ${returnedNames.join(", ")} returned from tour!`);
+  }
+
   return {
     ...state,
     coins: state.coins + earned,
-    log: [
-      `${label} (Avg OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
-      ...state.log,
-    ],
+    club: updatedClub,
+    log: [...newLogs, ...state.log],
   };
 }
