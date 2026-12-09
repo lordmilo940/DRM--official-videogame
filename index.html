@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DRM — Drummer Roster Manager</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #f4f4f5; }
+      button { padding: 0.5rem 0.9rem; margin-right: 0.5rem; cursor: pointer; border-radius: 6px; border: none; background: #e11d48; color: #fff; font-weight: 600; }
+      button.secondary { background: #27272a; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; margin-top: 1rem; }
+      .card { background: #18181b; border: 1px solid #27272a; border-radius: 10px; padding: 0.9rem; }
+      .ovr { font-size: 1.5rem; font-weight: 800; color: #fbbf24; }
+      pre { background: #09090b; padding: 0.75rem; border-radius: 8px; overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>DRM — Drummer Roster Manager</h1>
+    <p id="status"></p>
+    <div>
+      <button id="packBtn">Open Pack (100 Coins)</button>
+      <button id="gigBtn" class="secondary">Play Club Gig</button>
+      <button id="arenaBtn" class="secondary">Play Festival Set</button>
+    </div>
+    <h2>Your Drummer Club</h2>
+    <div id="roster" class="grid"></div>
+    <h3>Gig Log</h3>
+    <pre id="log"></pre>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
