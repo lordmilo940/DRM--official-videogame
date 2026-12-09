@@ -2,7 +2,7 @@ const ARCHETYPES = ["Blast Beat", "Pocket Groove", "Jazz Swing", "Poly-Rhythm"];
 const FIRST_NAMES = ["Kael", "Nora", "Tariq", "Mina", "Jax", "Sora", "Leo", "Cleo", "Dante", "Zara"];
 const LAST_NAMES = ["Vance", "Kowalski", "Okafor", "Lindqvist", "Reyes", "Chen", "Mercer", "Novak"];
 
-const KIT_PREFIXES = ["Garage", "Maple", " Birch", "Studio", "Titan", "Velvet", "Chrome", "Apex"];
+const KIT_PREFIXES = ["Garage", "Maple", "Birch", "Studio", "Titan", "Velvet", "Chrome", "Apex"];
 const KIT_MODELS = ["Shells", "Custom Kit", "Tour Rig", "Signature Kit"];
 const KIT_COLORS = ["#e11d48", "#38bdf8", "#facc15", "#a855f7", "#22c55e", "#f97316"];
 
@@ -86,7 +86,7 @@ export function getRarity(ovr) {
 }
 
 export function getKitBoost(kit) {
-  if (!kit) return 0;
+  if (!kit || (kit.loanGigsLeft || 0) > 0) return 0;
   return Math.max(1, Math.round((kit.ovr - 55) / 6));
 }
 
@@ -101,6 +101,14 @@ export function getSellValue(drummer) {
 
 export function getLoanFee(drummer) {
   return Math.round(drummer.ovr * 0.65);
+}
+
+export function getKitSellValue(kit) {
+  return Math.round(kit.ovr * 1.1);
+}
+
+export function getKitLoanFee(kit) {
+  return Math.round(kit.ovr * 0.5);
 }
 
 function generateAppearance(rand) {
@@ -126,6 +134,7 @@ export function createDrumKit(id, minOvr = 60, maxOvr = 85) {
     ovr,
     rarity: getRarity(ovr),
     color,
+    loanGigsLeft: 0,
   };
 }
 
@@ -227,7 +236,8 @@ export function createInitialState() {
     club: starter,
     kits: [kit1, kit2],
     lineupIds: starter.map((d) => d.id),
-    log: ["Welcome to DRM! Equip drum kits for OVR boosts, open packs, and tour."],
+    selectedKitId: null,
+    log: ["Welcome to DRM! Click a drum kit then click a drummer to equip, open packs, and tour."],
   };
 }
 
@@ -275,10 +285,36 @@ export function openPack(state, tierKey = "pro") {
   };
 }
 
+export function selectKit(state, kitId) {
+  const kit = state.kits.find((k) => k.id === kitId);
+  if (!kit) return state;
+
+  if ((kit.loanGigsLeft || 0) > 0) {
+    return {
+      ...state,
+      selectedKitId: null,
+      log: [`${kit.name} is out on loan (${kit.loanGigsLeft} gigs left).`, ...state.log],
+    };
+  }
+
+  return {
+    ...state,
+    selectedKitId: state.selectedKitId === kitId ? null : kitId,
+  };
+}
+
 export function equipKitToDrummer(state, kitId, drummerId) {
   const kit = state.kits.find((k) => k.id === kitId);
   const drummer = state.club.find((d) => d.id === drummerId);
-  if (!kit || !drummer || drummer.loanGigsLeft > 0) return state;
+  if (!kit || !drummer || (kit.loanGigsLeft || 0) > 0) return state;
+
+  if (drummer.loanGigsLeft > 0) {
+    return {
+      ...state,
+      selectedKitId: null,
+      log: [`Cannot assign ${kit.name} while ${drummer.name} is on tour.`, ...state.log],
+    };
+  }
 
   const updatedClub = state.club.map((d) => {
     if (d.id === drummerId) {
@@ -293,8 +329,61 @@ export function equipKitToDrummer(state, kitId, drummerId) {
   return {
     ...state,
     club: updatedClub,
+    selectedKitId: null,
     log: [
       `EQUIPPED: ${drummer.name} now plays the ${kit.name} (${kit.ovr} OVR, +${getKitBoost(kit)} OVR).`,
+      ...state.log,
+    ],
+  };
+}
+
+export function sellKit(state, kitId) {
+  const target = state.kits.find((k) => k.id === kitId);
+  if (!target) return state;
+
+  if ((target.loanGigsLeft || 0) > 0) {
+    return {
+      ...state,
+      log: [`Cannot sell ${target.name} while it is out on loan!`, ...state.log],
+    };
+  }
+
+  const value = getKitSellValue(target);
+  const nextKits = state.kits.filter((k) => k.id !== kitId);
+  const updatedClub = state.club.map((d) =>
+    d.equippedKitId === kitId ? { ...d, equippedKitId: null } : d
+  );
+
+  return {
+    ...state,
+    coins: state.coins + value,
+    kits: nextKits,
+    club: updatedClub,
+    selectedKitId: state.selectedKitId === kitId ? null : state.selectedKitId,
+    log: [`SOLD KIT: ${target.name} (${target.ovr} OVR) for +${value} coins.`, ...state.log],
+  };
+}
+
+export function loanKit(state, kitId) {
+  const target = state.kits.find((k) => k.id === kitId);
+  if (!target || (target.loanGigsLeft || 0) > 0) return state;
+
+  const fee = getKitLoanFee(target);
+  const nextKits = state.kits.map((k) =>
+    k.id === kitId ? { ...k, loanGigsLeft: 2 } : k
+  );
+  const updatedClub = state.club.map((d) =>
+    d.equippedKitId === kitId ? { ...d, equippedKitId: null } : d
+  );
+
+  return {
+    ...state,
+    coins: state.coins + fee,
+    kits: nextKits,
+    club: updatedClub,
+    selectedKitId: state.selectedKitId === kitId ? null : state.selectedKitId,
+    log: [
+      `LOANED KIT: ${target.name} rented out for 2 gigs (+${fee} coins loan fee).`,
       ...state.log,
     ],
   };
@@ -388,17 +477,31 @@ export function playConcert(state, venue, songName = "Setlist") {
     return d;
   });
 
+  const returnedKitNames = [];
+  const updatedKits = state.kits.map((k) => {
+    if ((k.loanGigsLeft || 0) > 0) {
+      const remaining = k.loanGigsLeft - 1;
+      if (remaining === 0) returnedKitNames.push(k.name);
+      return { ...k, loanGigsLeft: remaining };
+    }
+    return k;
+  });
+
   const newLogs = [
     `${label} — "${songName}" (Avg Eff. OVR ${avgOvr}): Crowd hype ${crowdRating}% — earned +${earned} coins.`,
   ];
   if (returnedNames.length > 0) {
     newLogs.unshift(`LOAN RETURN: ${returnedNames.join(", ")} returned from tour!`);
   }
+  if (returnedKitNames.length > 0) {
+    newLogs.unshift(`KIT RETURN: ${returnedKitNames.join(", ")} returned from rental!`);
+  }
 
   return {
     ...state,
     coins: state.coins + earned,
     club: updatedClub,
+    kits: updatedKits,
     log: [...newLogs, ...state.log],
   };
 }
